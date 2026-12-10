@@ -87,7 +87,7 @@ class SiteSystem:
         raise NotImplementedError("SITE: note the suspension")
 
     def user_states(self, resource):
-        """SITE: return a list of `{"person_id": ..., "resource_user_state": "allowed"}` for the resource, or None."""
+        """SITE: return a list of `{"person_id": ..., "resource_user_state": "enabled"}` for the resource, or None."""
         return None
 
 

@@ -1,6 +1,6 @@
 """Set one person's state on a resource: python set_resource_user_state.py PERSON_ID RESOURCE_ID STATE [COMMENT]
 
-STATE is a resource user state such as allowed. An existing state is replaced.
+STATE is a resource user state such as enabled. An existing state is replaced.
 """
 
 import sys

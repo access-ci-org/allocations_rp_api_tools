@@ -1,6 +1,6 @@
 """Send your whole list of user states for one resource: python sync_resource_user_states.py RESOURCE_ID STATES.json [--apply]
 
-STATES.json is a list like [{"person_id": 7, "resource_user_state": "allowed"}].
+STATES.json is a list like [{"person_id": 7, "resource_user_state": "enabled"}].
 It runs as a dry run first and shows the counts. It applies only with --apply.
 """
 
