@@ -194,13 +194,13 @@ def test_set_membership_by_names_scopes_the_username_to_the_resource(run, api):
     by_reading(api, "/v1/projects", grant_number=[PROJECT])
     members = api.get("/v1/project_account_users").mock(return_value=reply(envelope([MEMBER])))
     mock_member(api)
-    result = run("set", "membership", "jdoe", "ABC240001", "r5.test", "provisioned", "--operation", "provision")
-    assert result.code == 0 and "membership 9: pending -> provisioned (rp_operation=provision)" in result.err
+    result = run("set", "membership", "jdoe", "ABC240001", "r5.test", "in-progress", "--operation", "provision")
+    assert result.code == 0 and "membership 9: pending -> in-progress (rp_operation=provision)" in result.err
     users = queries(api, "/v1/users")
     assert [q for q in users if "resource_username" in q][0]["resource_id"] == "5"
     assert all("resource_id" not in q for q in users if "resource_username" not in q)
     assert dict(members.calls[0].request.url.params) == {"person_id": "2", "project_id": "60", "resource_id": "5", "limit": "20"}
-    assert writes(api)[0].path == "/v1/project_account_users/9" and writes(api)[0].body == {"rp_state": "provisioned", "rp_operation": "provision"}
+    assert writes(api)[0].path == "/v1/project_account_users/9" and writes(api)[0].body == {"rp_state": "in-progress", "rp_operation": "provision"}
 
 
 def test_set_membership_project_by_forces_the_project_reading(run, api):

@@ -214,6 +214,8 @@ Moves one record to a new `rp_state`.
 
 PROJECT is read as a project (see above, `--by` for `account`, `--project-by` for `membership`). RESOURCE is an id or an exact name. An account is the one account of that project on that resource, and a membership is the one membership of that person on that project and resource. None found, or more than one, prints the candidates and exits 1. An unknown STATE word exits 2.
 
+`--operation` goes only with `on-hold` and `in-progress`, where the API requires it: it says which work is waiting. With any other state the API answers 422.
+
 ```
 $ rpapi set account 4021 inactive --reason "allocation ended"
 account 4021: active -> inactive (reason=allocation ended)
@@ -225,7 +227,8 @@ account 4021: active -> inactive
 dry run: nothing written
 
 $ rpapi set user jdoe blocked --reason "security hold"
-$ rpapi set membership jdoe ABC240001 bridges2-rm.psc.xsede.org provisioned --operation provision
+$ rpapi set membership jdoe ABC240001 bridges2-rm.psc.xsede.org provisioned --username jdoe
+$ rpapi set membership jdoe ABC240001 bridges2-rm.psc.xsede.org on-hold --operation provision --reason "waiting for training"
 ```
 
 `--dry-run` stops after the first line and sends nothing.

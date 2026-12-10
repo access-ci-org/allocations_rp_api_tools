@@ -26,13 +26,13 @@ def test_help_without_credentials(run, monkeypatch):
 
 def test_set_account_reads_then_patches_with_the_read_revision_and_a_fresh_key(run, api):
     mock_account(api)
-    result = run("set", "account", 4021, "inactive", "--operation", "deactivate", "--reason", "ended")
+    result = run("set", "account", 4021, "on-hold", "--operation", "deactivate", "--reason", "grace period")
     assert result.code == 0
-    assert result.err.splitlines()[0] == "account 4021: active -> inactive (rp_operation=deactivate, reason=ended)"
+    assert result.err.splitlines()[0] == "account 4021: active -> on-hold (rp_operation=deactivate, reason=grace period)"
     get, patch = sent(api)
     assert (get.method, get.path) == ("GET", "/v1/project_accounts/4021")
     assert (patch.method, patch.path) == ("PATCH", "/v1/project_accounts/4021")
-    assert patch.body == {"rp_state": "inactive", "rp_operation": "deactivate", "reason": "ended"}
+    assert patch.body == {"rp_state": "on-hold", "rp_operation": "deactivate", "reason": "grace period"}
     assert patch.headers["Expected-Revision"] == "r1-acct"
     assert len(patch.headers["Idempotency-Key"]) >= 16
     assert "4021" in result.out
@@ -75,11 +75,11 @@ def test_set_user_membership_and_action(run, api):
 
     api.get("/v1/project_account_users/9").mock(return_value=detail({"project_account_user_id": 9, "rp_state": "pending"}, "r1-pau"))
     api.patch("/v1/project_account_users/9").mock(return_value=reply({"data": {"project_account_user_id": 9, "rp_state": "provisioned"}}))
-    result = run("set", "membership", 9, "provisioned", "--operation", "provision", "--username", "jdoe", "--rp-person-id", "L9")
+    result = run("set", "membership", 9, "provisioned", "--username", "jdoe", "--rp-person-id", "L9")
     assert result.code == 0
     patch = writes(api)[-1]
     assert patch.path == "/v1/project_account_users/9"
-    assert patch.body == {"rp_state": "provisioned", "rp_operation": "provision", "resource_username": "jdoe", "rp_person_id": "L9"}
+    assert patch.body == {"rp_state": "provisioned", "resource_username": "jdoe", "rp_person_id": "L9"}
     assert patch.headers["Expected-Revision"] == "r1-pau"
 
     action = {"action_resource_id": 7, "kind": "action_resource", "resource_id": 1, "rp_state": "pending", "action_id": 3, "action_type": "new"}
