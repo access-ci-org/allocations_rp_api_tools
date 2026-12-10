@@ -180,6 +180,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (UsageError, ConfigurationError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except lookup.LookupFailure as error:
+        if error.candidates:
+            ctx.emit(error.candidates)
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     except APIStatusError as error:
         report_api_error(error)
         return 2 if error.status in AUTH_STATUSES else 1

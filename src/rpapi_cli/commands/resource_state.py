@@ -8,7 +8,7 @@ from typing import Iterator, Optional
 from allocations_rp_api_sdk import APIStatusError, new_idempotency_key, revision_of
 
 from ..config import Context, UsageError
-from .lookup import USERS, Ambiguous, NoMatch
+from .lookup import USERS, add_by, resolve_resource_id
 
 MAX_SYNC_ITEMS = 20_000
 MAX_SYNC_BODY_BYTES = 20_480_000
@@ -35,15 +35,11 @@ def register(commands, common) -> None:
     parser = commands.add_parser("resource-state", help="set or bulk-sync resource user states", parents=[common])
     actions = parser.add_subparsers(dest="action", metavar="ACTION", required=True)
 
-    one = actions.add_parser(
-        "set",
-        help="set one person's state on a resource (reads the existing state first)",
-        parents=[common],
-        usage="rpapi resource-state set [options] (PERSON_ID | --username U | --rp-person-id X) RESOURCE STATE",
-    )
-    one.add_argument("words", nargs="+", metavar="[PERSON_ID] RESOURCE STATE", help="the person (when not given by option), RESOURCE (id or name) and STATE")
-    one.add_argument("--username", metavar="U", help="identify the person by resource username")
-    one.add_argument("--rp-person-id", metavar="X", help="identify the person by rp_person_id")
+    one = actions.add_parser("set", help="set one person's state on a resource (reads the existing state first)", parents=[common])
+    one.add_argument("who", metavar="WHO", help="person_id, central username, the username on RESOURCE, email or rp_person_id")
+    one.add_argument("resource", metavar="RESOURCE", help="resource_id or name")
+    one.add_argument("state", metavar="STATE")
+    add_by(one, USERS)
     one.add_argument("--comment", metavar="C")
     one.add_argument("--dry-run", action="store_true", help="show the change and stop before writing")
     one.set_defaults(handler=run_set)
@@ -71,47 +67,25 @@ def resource_selector(resource: str) -> dict:
 
 
 def run_set(ctx: Context, args) -> int:
-    by_option = {k: v for k, v in (("resource_username", args.username), ("rp_person_id", args.rp_person_id)) if v}
-    needed = 2 if by_option else 3
-    if len(by_option) > 1:
-        raise UsageError("give one of PERSON_ID, --username, --rp-person-id")
-    if len(args.words) != needed:
-        raise UsageError(
-            "expected RESOURCE STATE with --username/--rp-person-id" if by_option else "expected PERSON_ID RESOURCE STATE (or --username/--rp-person-id)"
-        )
-    if not by_option:
-        if not args.words[0].isdigit():
-            raise UsageError(f"PERSON_ID must be a number, got {args.words[0]!r}")
-        by_option = {"person_id": int(args.words[0])}
-    who = ", ".join(f"{k}={v}" for k, v in by_option.items())
-    if "person_id" not in by_option:
-        (name, value), = by_option.items()
-        try:
-            by_option = {"person_id": USERS.resolve(ctx, value, name, {})}
-        except Ambiguous:
-            return 1
-        except NoMatch as error:
-            ctx.note(f"error: {error}")
-            return 1
-        who += f" (person_id={by_option['person_id']})"
-    resource, state = args.words[-2], args.words[-1]
-    where = resource_selector(resource)
+    resource_id = resolve_resource_id(ctx, args.resource)
+    person_id = USERS.resolve(ctx, args.who, args.by, scope={"resource_id": resource_id})
     states = ctx.client.resource_user_states
-    existing = list(states.list(limit=2, **where, **by_option).data)
+    existing = list(states.list(limit=2, resource_id=resource_id, person_id=person_id).data)
     if len(existing) > 1:
-        raise UsageError(f"more than one existing state matches {who} on {resource}")
+        raise UsageError(f"more than one existing state matches person_id={person_id} on {args.resource}")
     revision: Optional[str] = None
     previous = "none"
     if existing:
         current = states.get(existing[0].resource_user_state_id)
         revision, previous = revision_of(current), current.resource_user_state
-    ctx.note(f"{who} on {resource}: {previous} -> {state}")
+    ctx.note(f"person_id={person_id} on {args.resource}: {previous} -> {args.state}")
     if args.dry_run:
         ctx.note("dry run: nothing written")
         return 0
     extras = {"comment": args.comment} if args.comment is not None else {}
     result = states.set(
-        resource_user_state=state, **where, **by_option, **extras, expected_revision=revision, idempotency_key=new_idempotency_key()
+        resource_user_state=args.state, resource_id=resource_id, person_id=person_id, **extras,
+        expected_revision=revision, idempotency_key=new_idempotency_key(),
     )
     ctx.emit(result, detail=True)
     return 0

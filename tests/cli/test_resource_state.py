@@ -29,17 +29,23 @@ def test_help_without_credentials(run, monkeypatch):
         assert result.code == 0 and "usage:" in result.out, argv
 
 
+def no_people(api):
+    """A /v1/users that finds nobody, registered after any route for a particular reading."""
+    return api.get("/v1/users").mock(return_value=reply(envelope([])))
+
+
 def test_set_replaces_an_existing_state_with_its_revision(run, api):
     mock_states(api, state_row())
-    result = run("resource-state", "set", 7, "r2.test", "enabled", "--comment", "back")
+    result = run("resource-state", "set", 7, 2, "enabled", "--comment", "back")
     assert result.code == 0
-    assert "person_id=7 on r2.test: disabled -> enabled" in result.err
+    assert "person_id=7 on 2: disabled -> enabled" in result.err
     lookup = [s for s in sent(api) if s.path == "/v1/resource_user_states"][0]
-    assert lookup.query["person_id"] == "7" and lookup.query["resource_name"] == "r2.test"
+    assert lookup.query["person_id"] == "7" and lookup.query["resource_id"] == "2"
     put = writes(api)[0]
     assert put.method == "PUT"
-    assert put.body == {"resource_user_state": "enabled", "resource_name": "r2.test", "person_id": 7, "comment": "back"}
+    assert put.body == {"resource_user_state": "enabled", "resource_id": 2, "person_id": 7, "comment": "back"}
     assert put.headers["Expected-Revision"] == "r1-state" and put.headers["Idempotency-Key"]
+    assert [s.path for s in sent(api) if s.path == "/v1/users"] == []
 
 
 def test_set_creates_without_a_revision_when_none_exists(run, api):
@@ -51,57 +57,77 @@ def test_set_creates_without_a_revision_when_none_exists(run, api):
     assert put.body == {"resource_user_state": "enabled", "resource_id": 2, "person_id": 7}
 
 
-def test_set_by_username_resolves_the_person_so_a_state_on_any_resource_is_replaced(run, api):
+def mock_resource_by_name(api):
+    api.get("/v1/resources").mock(return_value=reply(envelope([
+        {"resource_id": 2, "resource_name": "r2.test", "cider_resource_id": "c", "is_active": True, "activation_start_date": "2020-01-01",
+         "activation_end_date": None, "billable_unit_type": None}])))
+
+
+def test_set_by_username_scopes_the_lookup_to_the_resource_and_writes_the_person(run, api):
     mock_states(api, state_row())
-    people = api.get("/v1/users").mock(return_value=reply(envelope([user(7)])))
-    result = run("resource-state", "set", "--username", "jdoe", "r2.test", "enabled")
+    mock_resource_by_name(api)
+    people = api.get("/v1/users", params={"resource_username": "jdoe"}).mock(return_value=reply(envelope([user(7)])))
+    no_people(api)
+    result = run("resource-state", "set", "jdoe", "r2.test", "enabled")
     assert result.code == 0
-    assert "resource_username=jdoe (person_id=7) on r2.test: disabled -> enabled" in result.err
-    assert people.calls[0].request.url.params["resource_username"] == "jdoe"
+    assert "jdoe: user 7 (Kim Olsen, user7) by resource_username" in result.err
+    assert "person_id=7 on r2.test: disabled -> enabled" in result.err
+    assert people.calls[0].request.url.params["resource_id"] == "2"
+    others = [s for s in sent(api) if s.path == "/v1/users" and "resource_username" not in s.query]
+    assert others and all("resource_id" not in s.query for s in others)
     lookup = [s for s in sent(api) if s.path == "/v1/resource_user_states"][0]
     assert lookup.query["person_id"] == "7" and "resource_username" not in lookup.query
     put = writes(api)[0]
-    assert put.body == {"resource_user_state": "enabled", "resource_name": "r2.test", "person_id": 7}
+    assert put.body == {"resource_user_state": "enabled", "resource_id": 2, "person_id": 7}
     assert put.headers["Expected-Revision"] == "r1-state"
 
 
 def test_set_dry_run_reads_and_stops(run, api):
     mock_states(api, state_row())
-    result = run("resource-state", "set", 7, "r2.test", "enabled", "--dry-run")
+    mock_resource_by_name(api)
+    api.get("/v1/users", params={"central_username": "user7"}).mock(return_value=reply(envelope([user(7)])))
+    no_people(api)
+    result = run("resource-state", "set", "user7", "r2.test", "enabled", "--dry-run")
     assert result.code == 0 and "disabled -> enabled" in result.err and "nothing written" in result.err and writes(api) == []
 
 
 def test_set_by_rp_person_id_resolves_the_person(run, api):
     mock_states(api)
     people = api.get("/v1/users").mock(return_value=reply(envelope([user(7, rp_person_ids=["L7"])])))
-    assert run("resource-state", "set", "--rp-person-id", "L7", "r2.test", "blocked").code == 0
-    assert people.calls[0].request.url.params["rp_person_id"] == "L7"
+    assert run("resource-state", "set", "L7", 2, "blocked", "--by", "rp_person_id").code == 0
+    assert len(people.calls) == 1 and people.calls[0].request.url.params["rp_person_id"] == "L7"
     assert writes(api)[-1].body["person_id"] == 7
 
 
-def test_set_by_unknown_username_writes_nothing(run, api):
+def test_set_with_a_numeric_username_needs_by(run, api):
     mock_states(api)
-    api.get("/v1/users").mock(return_value=reply(envelope([])))
-    result = run("resource-state", "set", "--username", "ghost", "r2.test", "blocked")
+    people = api.get("/v1/users").mock(return_value=reply(envelope([user(7)])))
+    assert run("resource-state", "set", "12345", 2, "blocked", "--by", "resource_username").code == 0
+    assert people.calls[0].request.url.params["resource_username"] == "12345"
+    assert writes(api)[-1].body["person_id"] == 7
+
+
+def test_set_by_unknown_name_writes_nothing(run, api):
+    mock_states(api)
+    no_people(api)
+    result = run("resource-state", "set", "ghost", 2, "blocked")
     assert result.code == 1 and "no user matches 'ghost'" in result.err and writes(api) == []
 
 
-@pytest.mark.parametrize("argv", [
-    ("r2.test", "enabled"),
-    ("x", "r2.test", "enabled"),
-    ("--username", "a", "--rp-person-id", "b", "r2.test", "enabled"),
-    ("--username", "a", "7", "r2.test", "enabled"),
-])
+def test_set_by_a_name_two_readings_give_to_different_people_refuses(run, api):
+    mock_states(api)
+    api.get("/v1/users", params={"central_username": "dup"}).mock(return_value=reply(envelope([user(7, central_username="dup")])))
+    api.get("/v1/users", params={"resource_username": "dup"}).mock(return_value=reply(envelope([
+        user(8, resource_user_accounts=[{"resource_user_id": 1, "resource_id": 2, "resource_username": "dup"}])])))
+    no_people(api)
+    result = run("resource-state", "set", "dup", 2, "enabled")
+    assert result.code == 1 and "2 users match 'dup'" in result.err and writes(api) == []
+
+
+@pytest.mark.parametrize("argv", [("r2.test", "enabled"), ("--username", "a", 2, "enabled"), ("x", "y", "r2.test", "enabled")])
 def test_set_usage_errors_send_nothing(run, api, argv):
     result = run("resource-state", "set", *argv)
     assert result.code == 2 and sent(api) == []
-
-
-def test_set_by_a_username_two_people_share_refuses(run, api):
-    mock_states(api)
-    api.get("/v1/users").mock(return_value=reply(envelope([user(7), user(8)])))
-    result = run("resource-state", "set", "--username", "dup", "r2.test", "enabled")
-    assert result.code == 1 and "2 users match 'dup'" in result.err and writes(api) == []
 
 
 def sync_result(request: httpx.Request) -> httpx.Response:

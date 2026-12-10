@@ -147,7 +147,7 @@ rpapi user show jdoe@example.edu
 rpapi user show A-000001P --by rp_person_id
 ```
 
-WHO is read as a person_id when it is all digits, as an email when it has `@`, otherwise tried as a central username, then a resource username, then an rp_person_id. `--by person_id|central_username|resource_username|email|rp_person_id` forces one reading. More than one match prints the candidates and exits 1; no match exits 1. `-o json` gives the full record.
+WHO is a person_id when it is all digits, an email when it has `@`, otherwise it is searched as a central username, a resource username and an rp_person_id, all three. One person must match. If the name is one person's central username and another's resource username, the command prints both candidates and exits 1, and no command guesses. No match also exits 1. A name that resolves prints one line on stderr, such as `jdoe: user 1001 (Jane Doe, jdoe) by resource_username`. `--by person_id|central_username|resource_username|email|rp_person_id` forces one reading. `-o json` gives the full record.
 
 ```
 $ rpapi user show jdoe
@@ -164,7 +164,7 @@ resources (3):
 
 ## `project show WHO`
 
-One screen for a project: title, PI, mapping, accounts per resource with their states, current allocations with used and remaining amounts, and the roster size. WHO is a project_id (digits), a grant number, or an rp_project_id; `--by project_id|grant_number|rp_project_id` forces one.
+One screen for a project: title, PI, mapping, accounts per resource with their states, current allocations with used and remaining amounts, and the roster size. WHO is a project_id (digits), a grant number, or an rp_project_id. A grant number and an rp_project_id are both searched, and one project must match. `--by project_id|grant_number|rp_project_id` forces one.
 
 ```
 $ rpapi project show ABC240001
@@ -186,26 +186,51 @@ An unmapped project shows `unmapped` as its rp_project_id.
 
 Every write goes through `set`, `map`, `username`, `ack` or `resource-state`. There is no generic update command. Each write that changes an existing record reads it first, prints what it will do on stderr, and sends the revision it just read in `Expected-Revision`, plus a fresh `Idempotency-Key`. A 409 means someone else changed the record: re-run to read it again.
 
-### `set KIND ID STATE`
+### Your own identifiers
+
+Wherever a write asks for an ACCESS numeric id, you can give your own identifier instead: an rp_person_id, a resource username, a central username, an email, an rp_project_id or a grant number. The positional word count picks the form. The numeric forms work as before and send no lookup, because some people and projects have no mapping yet.
+
+How a typed WHO is read:
+
+- All digits is the id (person_id, project_id). To use digits as a username, add `--by`.
+- A person with `@` is read as an email only.
+- Anything else is searched under every reading at once. People: central username, resource username, rp_person_id. Projects: grant number, rp_project_id. Exactly one record must match. Two readings that find two different people (one's central username is another's resource username) print both and exit 1 with nothing written.
+- No match exits 1 with nothing written.
+- `--by` forces one reading. Its choices are people `person_id|central_username|resource_username|email|rp_person_id` and projects `project_id|grant_number|rp_project_id`.
+- Where a RESOURCE is also on the line, a resource username is looked up on that resource only. `username add` does not do this, since the person may have no username there yet.
+
+A name that resolves prints one stderr line before the write line, for example `jdoe: user 1001 (Jane Doe, jdoe) by resource_username`. The write line still names the numeric id, so you see what the names turned into. `--dry-run` does the lookups and sends no write.
+
+### `set KIND ... STATE`
 
 Moves one record to a new `rp_state`.
 
-| KIND         | ID                         | STATE choices (from the SDK)                                         | Options                                                      |
-| ------------ | -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `account`    | project_account_id         | active, inactive, declined, on-hold, in-progress                     | `--operation activate\|deactivate`, `--reason`               |
-| `membership` | project_account_user_id    | provisioned, disabled, declined, on-hold, in-progress, suspended     | `--operation provision\|disable`, `--reason`, `--username`, `--rp-person-id` |
-| `action`     | action_resource_id         | pending, on-hold, in-progress, provisioned, declined                 | `--reason`                                                   |
-| `user`       | person_id                  | normal, blocked, suspended                                           | `--reason`                                                   |
+| KIND         | Forms                                                                                | STATE choices (from the SDK)                                         | Options                                                      |
+| ------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `account`    | `PROJECT_ACCOUNT_ID STATE` or `PROJECT RESOURCE STATE [--by]`                        | active, inactive, declined, on-hold, in-progress                     | `--operation activate\|deactivate`, `--reason`               |
+| `membership` | `PROJECT_ACCOUNT_USER_ID STATE` or `WHO PROJECT RESOURCE STATE [--by] [--project-by]` | provisioned, disabled, declined, on-hold, in-progress, suspended     | `--operation provision\|disable`, `--reason`, `--username`, `--rp-person-id` |
+| `action`     | `ACTION_RESOURCE_ID STATE` (no local identifier names an action)                      | pending, on-hold, in-progress, provisioned, declined                 | `--reason`                                                   |
+| `user`       | `WHO STATE [--by]` (WHO may be a person_id)                                           | normal, blocked, suspended                                           | `--reason`                                                   |
+
+PROJECT is read as a project (see above, `--by` for `account`, `--project-by` for `membership`). RESOURCE is an id or an exact name. An account is the one account of that project on that resource, and a membership is the one membership of that person on that project and resource. None found, or more than one, prints the candidates and exits 1. An unknown STATE word exits 2.
 
 ```
 $ rpapi set account 4021 inactive --reason "allocation ended"
 account 4021: active -> inactive (reason=allocation ended)
 updated account 4021
+
+$ rpapi set account ABC240001 bridges2-rm.psc.xsede.org inactive --dry-run
+ABC240001: project 2 (ABC240001, Demo allocation) by grant_number
+account 4021: active -> inactive
+dry run: nothing written
+
+$ rpapi set user jdoe blocked --reason "security hold"
+$ rpapi set membership jdoe ABC240001 bridges2-rm.psc.xsede.org provisioned --operation provision
 ```
 
 `--dry-run` stops after the first line and sends nothing.
 
-Declining an account also declines its open actions, so `set account ID declined` fetches the decline preview, prints how many action resources it affects and the consequences, and then asks. Pass `--yes` to answer in advance; on a terminal without it you get a `y/N` prompt on stderr; otherwise it exits 2 and writes nothing. The write uses the preview's revision.
+Declining an account also declines its open actions, so `set account ... declined` fetches the decline preview, prints how many action resources it affects and the consequences, and then asks. Pass `--yes` to answer in advance; on a terminal without it you get a `y/N` prompt on stderr; otherwise it exits 2 and writes nothing. The write uses the preview's revision.
 
 ```
 $ rpapi set account 5012 declined --dry-run
@@ -216,40 +241,45 @@ action resources: none
 dry run: nothing written
 ```
 
-### `map user|project`
+### `map user|project WHO VALUE`
+
+WHO is usually a central username, an email or a grant number, since the mapping does not exist yet. A person_id or project_id works too.
 
 ```
+rpapi map user jdoe A-000001P
+rpapi map project ABC240001 ABC240001P
 rpapi map user 1001 A-000001P
-rpapi map project 2 ABC240001P
 ```
 
 ### `username add|rm`
 
 ```
-rpapi username add 1001 bridges2-rm.psc.xsede.org jdoe          # RESOURCE: id or exact name
-rpapi username rm 3077 --yes                                    # reads the revision, then deletes
+rpapi username add jdoe bridges2-rm.psc.xsede.org jdoe          # WHO RESOURCE USERNAME; RESOURCE: id or exact name
+rpapi username rm A-000001P bridges2-rm.psc.xsede.org jdoe --yes  # WHO RESOURCE USERNAME, WHO searched on that resource
+rpapi username rm 3077 --yes                                    # RESOURCE_USER_ID; reads the revision, then deletes
 ```
 
-`username rm` prints what it will delete and refuses without `--yes` (or a `y` at a terminal).
+`username rm` finds the one username record of that person on that resource whose username matches exactly. It prints what it will delete and refuses without `--yes` (or a `y` at a terminal).
 
-### `ack KIND ID [--version N]`
+### `ack KIND WHO [--version N] [--by]`
 
-KIND is `modified-users`, `modified-projects`, `merged-users` or `suspended-users`. The first, second and fourth need `--version`, the `notification_version` you processed. The tool never reads the current version and acknowledges it for you, because that would acknowledge changes nobody looked at; without `--version` it exits 2 and sends no request. `merged-users` takes none.
+KIND is `modified-users`, `modified-projects`, `merged-users` or `suspended-users`. `modified-users` takes a person and `modified-projects` takes a project, each by the same readings as above. `merged-users` and `suspended-users` take the notification's own id (a merged_user_id, a suspension_id), which no local identifier names, so they stay numeric. `modified-users`, `modified-projects` and `suspended-users` need `--version`, the `notification_version` you processed. The tool never reads the current version and acknowledges it for you, because that would acknowledge changes nobody looked at; without `--version` it exits 2 and sends no request. `merged-users` takes none.
 
 ```
-rpapi ack modified-users 1001 --version 7
+rpapi ack modified-users A-000001P --version 7 --by rp_person_id
+rpapi ack modified-projects ABC240001 --version 3
 rpapi ack merged-users 3
 ```
 
-### `resource-state set`
+### `resource-state set WHO RESOURCE STATE`
 
 ```
-rpapi resource-state set 1001 bridges2-rm.psc.xsede.org enabled --comment "reinstated"
-rpapi resource-state set --username jdoe bridges2-rm.psc.xsede.org disabled --dry-run
-rpapi resource-state set --rp-person-id A-000001P 2900 blocked
+rpapi resource-state set jdoe bridges2-rm.psc.xsede.org enabled --comment "reinstated"
+rpapi resource-state set A-000001P 2900 blocked --by rp_person_id --dry-run
+rpapi resource-state set 12345 bridges2-rm.psc.xsede.org disabled --by resource_username
 ```
 
-Identify the person by PERSON_ID, `--username` (their username on any of your resources) or `--rp-person-id`. A username or rp_person_id is first resolved to a person_id, and the write names that person_id. RESOURCE is an id or a name. It looks up the existing state first so a replacement carries its revision; a new state is created without one. `--dry-run` prints the change and stops.
+WHO is read as above, and a resource username is looked up on RESOURCE only. All digits is a person_id, so a numeric rp_person_id or username needs `--by rp_person_id` or `--by resource_username`. The write names the resolved person_id. RESOURCE is an id or a name. It looks up the existing state first so a replacement carries its revision; a new state is created without one. `--dry-run` prints the change and stops.
 
 ### `resource-state sync RESOURCE FILE`
 
@@ -388,7 +418,7 @@ Find who has an unmapped account that blocks provisioning:
 
 ```
 rpapi list tasks.unmapped_users --all -o csv
-rpapi map user 1944 A-000001P
+rpapi map user jdoe A-000001P
 ```
 
 Reconcile a resource's user states from your own system of record, checking before writing:
@@ -402,5 +432,5 @@ Acknowledge a processed notification (use the version you processed):
 
 ```
 rpapi list notifications.modified_users --limit 5 --fields person_id,notification_version
-rpapi ack modified-users 1001 --version 7
+rpapi ack modified-users A-000001P --version 7 --by rp_person_id
 ```

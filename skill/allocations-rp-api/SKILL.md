@@ -46,6 +46,7 @@ For the SDK alone, `pip install access-allocations-rp-api-sdk` or `uv add access
 - A write to an existing record needs the revision you just read. A 409 `write_revision_conflict` means the record changed. Read it again and decide again. Do not loop on it.
 - A write you may have to repeat (scripts, schedulers, anything that can crash) carries an idempotency key that you stored before the first attempt. `rpapi` and the client runner do this for you. With the SDK it is your job.
 - Acknowledge a notification only after its work is done at the site, and with the `notification_version` you processed. Never read the current version only to acknowledge it.
+- Check the stderr line that names what a typed name resolved to, before a production write. A name that two people share exits 1, so pass the id or `--by` and do not retry with a guess.
 - Declining a project account also declines its open actions. Read the decline preview first (`rpapi set account ID declined --dry-run`).
 - In a user-state sync, `missing: disable` disables enabled people who are not in the list and keeps their records. `missing: clear` deletes records. Use `clear` only for states written for people who were never on the resource.
 - Pass `--yes` only when the user approved that exact change.
