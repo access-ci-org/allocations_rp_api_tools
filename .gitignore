@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+.env
+.claude/
+*.sqlite3
+*.sqlite3.lock
+todo.md

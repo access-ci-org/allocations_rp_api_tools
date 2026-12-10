@@ -1,0 +1,19 @@
+# Settings for process_queues.py. The API key never goes in this file.
+# It is read from the environment variable named by api_key_env.
+
+[api]
+base_url = "https://rp-api.example.org"   # or set RP_API_URL
+site = "my-site"                          # or set RP_API_SITE
+api_key_env = "RP_API_KEY"
+
+[sync]
+page_size = 100
+journal = "rp_client.sqlite3"             # idempotency keys; keep it between runs
+# queues = ["tasks.unmapped_users", "tasks.add_project_account_users"]
+# missing = "disable"                     # people your user-state list leaves out: "disable" the enabled ones, or "clear" their states
+# missing_comment = "left the project"    # comment on each person disabled; only with missing = "disable"
+# Set missing only when your user-state list is complete.
+
+[backend]
+class = "process_queues:MySite"
+options = {}

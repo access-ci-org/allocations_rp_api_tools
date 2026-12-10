@@ -1,0 +1,46 @@
+[project]
+name = "allocations-rp-api-tools"
+version = "0.1.0b1"
+description = "Command-line tool, queue-processing client and agent skill for the ACCESS Allocations RP API"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["access-ci", "allocations", "hpc", "api", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+]
+authors = [{ name = "ACCESS Allocations team" }]
+# The SDK has only pre-releases so far. Naming one here lets installers pick it.
+dependencies = ["access-allocations-rp-api-sdk>=0.1.0b3"]
+
+[project.urls]
+Homepage = "https://github.com/access-ci-org/allocations_rp_api_tools"
+Documentation = "https://rp-api-dev.access-ci.org/guide/user_guide/cli.html"
+Repository = "https://github.com/access-ci-org/allocations_rp_api_tools"
+Issues = "https://github.com/access-ci-org/allocations_rp_api_tools/issues"
+
+[project.scripts]
+rpapi = "rpapi_cli.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "respx>=0.21"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rpapi_cli", "src/allocations_rp_client"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "skill", "docs", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
